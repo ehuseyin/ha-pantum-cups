@@ -21,6 +21,10 @@ mkdir -p /run/dbus /run/cups
 rm -f /run/dbus/pid /run/avahi-daemon/pid
 dbus-daemon --system
 if [ "$AIRPRINT" = "true" ]; then
+  # 1.0.5: the add-on publishes AirPrint itself (pantum-airprint) as plain IPP, so the host name shown on
+  # iPhones is "pantum" instead of the container name
+  sed -i -E 's/^#?host-name=.*/host-name=pantum/' /etc/avahi/avahi-daemon.conf
+  mkdir -p /etc/avahi/services && rm -f /etc/avahi/services/AirPrint-*.service
   avahi-daemon --daemonize --no-drop-root || log "avahi did not start: continuing without AirPrint / discovery"
 fi
 
@@ -78,7 +82,12 @@ setup() {
       *) model=$(echo "${PPD_OPT:-Printer}" | sed -E 's/^Pantum[ -]//; s/\.ppd$//') ;;   # PANTUM_URI (network / test)
     esac
     queue="Pantum_$(echo "$model" | sed -E 's/ [Ss]eries$//; s/[^A-Za-z0-9]+/_/g')"
-    [ "$(lpstat -v "$queue" 2>/dev/null | awk '{print $NF}')" = "$uri" ] && continue
+    if [ "$(lpstat -v "$queue" 2>/dev/null | awk '{print $NF}')" = "$uri" ]; then
+      # 1.0.5: queues from older versions were called "Pantum P2500 series": rename to "Pantum P2500"
+      lpstat -l -p "$queue" 2>/dev/null | grep -qxF "	Description: Pantum ${model% [Ss]eries}" \
+        || lpadmin -p "$queue" -D "Pantum ${model% [Ss]eries}"
+      continue
+    fi
     if ! ppd=$(ppd_for "$model"); then
       if [ -z "${WARNED[$uri]:-}" ]; then
         log "no PPD found for \"$model\". Set the 'ppd' option to one of:"
@@ -87,7 +96,7 @@ setup() {
       fi
       continue
     fi
-    lpadmin -p "$queue" -E -v "$uri" -P "/usr/share/cups/model/Pantum/$ppd" -D "Pantum $model" \
+    lpadmin -p "$queue" -E -v "$uri" -P "/usr/share/cups/model/Pantum/$ppd" -D "Pantum ${model% [Ss]eries}" \
             -o printer-is-shared=true -o "PageSize=$PAPER" \
       && { lpstat -d 2>/dev/null | grep -q 'destination:' || lpadmin -d "$queue"; } \
       && cupsenable "$queue" && cupsaccept "$queue" \
@@ -118,6 +127,7 @@ while kill -0 "$CUPS" 2>/dev/null; do
       log "no Pantum printer on USB yet (cable / power?) - checking every 30 s"; warned=1
     fi
     save_queues
+    [ "$AIRPRINT" = "true" ] && pantum-airprint
   fi
   for q in $(lpstat -v 2>/dev/null | awk '{sub(/:$/, "", $3); print $3 "|" $4}'); do
     queue=${q%%|*}; uri=${q#*|}

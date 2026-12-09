@@ -7,7 +7,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 RUN dpkg --add-architecture amd64 \
  && apt-get update \
  && apt-get install -y --no-install-recommends \
-      cups cups-filters cups-bsd cups-client ghostscript poppler-utils \
+      cups cups-filters cups-bsd cups-client cups-ipp-utils ghostscript poppler-utils \
       avahi-daemon dbus jq curl ca-certificates unzip qemu-user \
       libc6:amd64 libcups2:amd64 libcupsimage2:amd64 libstdc++6:amd64 \
       libgcc-s1:amd64 libusb-1.0-0:amd64 zlib1g:amd64 \

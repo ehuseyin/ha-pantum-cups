@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.5
+
+- AirPrint is announced as plain IPP (no TLS): some iPhones refused the add-on's self-signed certificate and could not print at all,
+  others warned that the printer's identity had changed. The printer is reachable from the local network only, as before.
+  AirPrint artık şifresiz (TLS'siz) duyuruluyor: bazı iPhone'lar eklentinin kendi sertifikasını reddedip hiç yazdıramıyordu.
+- The printer is called "Pantum P2500" instead of "Pantum P2500 series", and iPhones show the host as "pantum" instead of the container name.
+  Yazıcının adı "Pantum P2500"; iPhone'da altında kapsayıcı adı yerine "pantum" yazıyor.
+
 ## 1.0.4
 
 - The printer keeps its identity (TLS certificate, queue and UUID) across add-on updates and restarts: they are now stored in `/data`.

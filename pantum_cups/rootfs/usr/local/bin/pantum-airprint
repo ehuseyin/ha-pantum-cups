@@ -1,0 +1,78 @@
+#!/bin/bash
+# Announces every Pantum queue as an AirPrint printer (_ipp._tcp + _universal) through avahi, WITHOUT TLS:
+# iPhones then print over plain IPP on the local network and never see CUPS's self-signed certificate.
+# The TXT record follows what CUPS itself announces (scheduler/dirsvc.c), minus "TLS=1.2" and "_ipps".
+# avahi reloads /etc/avahi/services by itself when a file there changes.
+set -u
+DIR=${AVAHI_SERVICES:-/etc/avahi/services}
+x() { sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g'; }   # XML escape
+
+wanted=" "
+for queue in $(lpstat -v 2>/dev/null | awk '{sub(/:$/, "", $3); print $3}'); do
+  case "$queue" in Pantum_*) ;; *) continue ;; esac
+  attrs=$(ipptool -tv "ipp://localhost/printers/$queue" /dev/stdin 2>/dev/null <<'T' | grep ' = '
+{
+  OPERATION Get-Printer-Attributes
+  GROUP operation-attributes-tag
+  ATTR charset attributes-charset utf-8
+  ATTR naturalLanguage attributes-natural-language en
+  ATTR uri printer-uri $uri
+  ATTR keyword requested-attributes printer-info,printer-make-and-model,printer-uuid,document-format-supported,urf-supported,printer-type,color-supported,sides-supported
+}
+T
+)
+  a() { echo "$attrs" | sed -n "s/^ *$1 ([^)]*) = //p" | tail -1; }
+  info=$(a printer-info); make=$(a printer-make-and-model); uuid=$(a printer-uuid); type=$(a printer-type)
+  urf=$(a urf-supported); color=$(a color-supported); sides=$(a sides-supported)
+  [ -z "$uuid" ] && continue
+  pdl=$(a document-format-supported | tr ',' '\n' | grep -xE 'application/octet-stream|application/pdf|application/postscript|image/jpeg|image/png|image/pwg-raster|image/urf' | paste -sd ',')
+  [ "$color" = "true" ] && C=T || C=F
+  case "$sides" in *two-sided*) D=T ;; *) D=F ;; esac
+  name=${info:-Pantum ${queue#Pantum_}}
+  file="$DIR/AirPrint-$queue.service"
+  wanted="$wanted$file "
+  new=$(cat <<XML
+<?xml version="1.0" standalone="no"?>
+<!DOCTYPE service-group SYSTEM "avahi-service.dtd">
+<service-group>
+  <name>$(echo "$name" | x)</name>
+  <service>
+    <type>_ipp._tcp</type>
+    <subtype>_universal._sub._ipp._tcp</subtype>
+    <port>631</port>
+    <txt-record>txtvers=1</txt-record>
+    <txt-record>qtotal=1</txt-record>
+    <txt-record>rp=printers/$queue</txt-record>
+    <txt-record>ty=$(echo "$make" | x)</txt-record>
+    <txt-record>adminurl=http://pantum.local:631/printers/$queue</txt-record>
+    <txt-record>note=</txt-record>
+    <txt-record>priority=0</txt-record>
+    <txt-record>product=(GPL Ghostscript)</txt-record>
+    <txt-record>pdl=$pdl</txt-record>
+    <txt-record>UUID=${uuid#urn:uuid:}</txt-record>
+    <txt-record>URF=$urf</txt-record>
+    <txt-record>Color=$C</txt-record>
+    <txt-record>Duplex=$D</txt-record>
+    <txt-record>Transparent=T</txt-record>
+    <txt-record>Binary=T</txt-record>
+    <txt-record>Copies=T</txt-record>
+    <txt-record>Fax=F</txt-record>
+    <txt-record>Scan=F</txt-record>
+    <txt-record>printer-state=3</txt-record>
+    <txt-record>printer-type=0x$(printf '%X' "${type:-0}")</txt-record>
+    <txt-record>kind=document</txt-record>
+    <txt-record>PaperMax=legal-A4</txt-record>
+  </service>
+</service-group>
+XML
+)
+  if [ "$new" != "$(cat "$file" 2>/dev/null)" ]; then
+    echo "$new" > "$file"
+    echo "[pantum] AirPrint: \"$name\" announced (plain IPP, no TLS)"
+  fi
+done
+for f in "$DIR"/AirPrint-*.service; do   # queues that are gone
+  [ -e "$f" ] || continue
+  case "$wanted" in *" $f "*) ;; *) rm -f "$f" ;; esac
+done
+exit 0
