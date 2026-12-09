@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.3
+
+- The add-on no longer asks CUPS for USB devices every 30 seconds (one "CUPS-Get-Devices" log line each time):
+  it watches `/sys` for a Pantum USB device and only asks CUPS when that changes.
+  Eklenti artık 30 saniyede bir CUPS'a USB cihazlarını sormuyor (her seferinde bir "CUPS-Get-Devices" günlük satırı);
+  `/sys`'te Pantum USB cihazına bakıyor, yalnız değişince CUPS'a soruyor.
+- Short jobs that finish between two checks now also show up as "Printing" in the history (for one round, 10 s).
+  İki kontrol arasında biten kısa işler de geçmişte bir tur (10 sn) "Yazdırıyor" olarak görünüyor.
+
 ## 1.0.2
 
 - Fix: after a Home Assistant restart the sensors showed no value for up to 5 minutes; they are now sent again within 10 seconds.

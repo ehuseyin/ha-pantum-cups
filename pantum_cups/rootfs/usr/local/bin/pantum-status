@@ -62,6 +62,13 @@ post() {  # entity state attributes-json
   fi
 }
 
+# 1.0.3: a short job can start and finish between two checks (every 10 s) and never be seen as "printing";
+# when a new job has finished since the last check, show "printing" for this one round so it is in the history
+prev_total=$(cut -d'|' -f5 "$STATE" 2>/dev/null)
+if [ "$st" = "idle" ] && [ -n "$prev_total" ] && [ "$pages_total" -gt "$prev_total" ] 2>/dev/null; then
+  st=printing
+fi
+
 all="$ON|$st|$queue|$pages_today|$pages_total|$last_iso"
 # only send when something changed, at least every 5 minutes, and at once when Home Assistant has lost them (restart)
 # 1.0.2: after a Home Assistant restart the states are gone (404): send again at once, not after up to 5 minutes

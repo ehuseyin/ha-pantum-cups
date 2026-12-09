@@ -76,11 +76,23 @@ setup() {
 }
 
 usb_uris() { echo "${PANTUM_URI:-$(lpinfo --include-schemes usb -v 2>/dev/null | awk '$2 ~ /^usb:\/\/Pantum\// {print $2}')}"; }
+# 1.0.3: what is plugged in is read from /sys (Pantum USB vendor id 232b); CUPS is only asked (lpinfo, one
+# "CUPS-Get-Devices" log line each time) when that changes, not every 30 s. Without /sys: ask CUPS as before.
+usb_seen() {
+  [ -n "${PANTUM_URI:-}" ] && { echo test; return; }
+  [ -d /sys/bus/usb/devices ] || { echo nosys; return; }
+  for d in /sys/bus/usb/devices/*; do
+    [ "$(cat "$d/idVendor" 2>/dev/null)" = "232b" ] && echo "$(basename "$d"):$(cat "$d/serial" 2>/dev/null)"
+  done
+}
 
-warned=0; tick=0; ONLINE=""
+warned=0; tick=0; ONLINE=""; SEEN="-"
 while kill -0 "$CUPS" 2>/dev/null; do
   if [ $((tick % 3)) -eq 0 ]; then
-    ONLINE=$(usb_uris)
+    now=$(usb_seen)
+    if [ "$now" != "$SEEN" ] || [ "$now" = "nosys" ] || { [ -n "$now" ] && [ -z "$ONLINE" ]; }; then
+      ONLINE=$(usb_uris); SEEN=$now
+    fi
     if ! setup && [ $warned -eq 0 ]; then
       log "no Pantum printer on USB yet (cable / power?) - checking every 30 s"; warned=1
     fi
