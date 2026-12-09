@@ -63,8 +63,14 @@ post() {  # entity state attributes-json
 }
 
 all="$ON|$st|$queue|$pages_today|$pages_total|$last_iso"
-# only send when something changed, but at least every 5 minutes (Home Assistant forgets these states on restart)
-if [ "$all" = "$(cat "$STATE" 2>/dev/null)" ] && [ -n "$(find "$STATE" -mmin -5 2>/dev/null)" ]; then
+# only send when something changed, at least every 5 minutes, and at once when Home Assistant has lost them (restart)
+# 1.0.2: after a Home Assistant restart the states are gone (404): send again at once, not after up to 5 minutes
+in_ha() {
+  [ -z "${SUPERVISOR_TOKEN:-}" ] && return 0
+  [ "$(curl -s -m 5 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $SUPERVISOR_TOKEN" \
+        "http://supervisor/core/api/states/sensor.${ID}_status")" != "404" ]
+}
+if [ "$all" = "$(cat "$STATE" 2>/dev/null)" ] && [ -n "$(find "$STATE" -mmin -5 2>/dev/null)" ] && in_ha; then
   exit 0
 fi
 

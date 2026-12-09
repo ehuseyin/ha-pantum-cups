@@ -59,8 +59,8 @@ Updated every 10 seconds (`<q>` = queue name in lower case, for example `pantum_
 
 Pages are counted by CUPS from the driver's page reports (copies included); a paper jam or a cancelled job can
 make the number differ from the printer's own counter. Toner level is not available: Pantum's driver does not
-read it. The sensors are created by the add-on, so they cannot be renamed in the UI and briefly show as
-unavailable after a Home Assistant restart until the next update.
+read it. The sensors are created by the add-on, so they cannot be renamed in the UI; after a Home Assistant restart they
+reappear within 10 seconds.
 
 ### 5. Troubleshooting
 
@@ -135,7 +135,7 @@ numaralı bağlantı noktasını dışarı açmayın.
 Sayfaları CUPS, sürücünün bildirdiği sayfalardan sayar (kopyalar dahil); kâğıt sıkışması ya da iptal edilen iş
 yazıcının kendi sayacından farklı sonuç verebilir. Toner seviyesi yok: Pantum'un sürücüsü bunu okumuyor.
 Sensörleri eklenti oluşturduğu için arayüzden yeniden adlandırılamazlar; Home Assistant yeniden başlayınca
-bir sonraki güncellemeye kadar kısa süre "kullanılamıyor" görünürler.
+10 saniye içinde yeniden görünürler.
 
 ### 5. Sorun giderme
 

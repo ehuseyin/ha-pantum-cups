@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.2
+
+- Fix: after a Home Assistant restart the sensors showed no value for up to 5 minutes; they are now sent again within 10 seconds.
+
 ## 1.0.1
 
 - Fix: saving the options failed with "expected a URL" (empty optional `driver_url` / `ppd` in the defaults).
