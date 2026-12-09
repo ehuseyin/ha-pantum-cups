@@ -1,0 +1,79 @@
+#!/bin/bash
+# Publishes the printer state to Home Assistant (Supervisor API, needs homeassistant_api: true):
+#   binary_sensor.<q>_power   printer switched on (seen on USB)
+#   sensor.<q>_status         idle / printing / stopped / off
+#   sensor.<q>_queue          jobs waiting
+#   sensor.<q>_pages_today    pages printed today        (counted by CUPS from the driver's PAGE: messages)
+#   sensor.<q>_pages_total    pages printed since install
+#   sensor.<q>_last_print     time of the last finished job
+# Usage: pantum-status <queue> <on|off> <language>
+set -u
+Q="$1"; ON="$2"; LANG_="${3:-en}"
+ID=$(echo "$Q" | tr 'A-Z' 'a-z')
+MODEL=$(echo "$Q" | sed 's/^Pantum_//; s/_/ /g')
+DATA=${DATA:-/data}
+PAGELOG=$DATA/page_log
+STATE=$DATA/last_published
+
+if [ "$LANG_" = "tr" ]; then
+  N_POWER="Pantum $MODEL"; N_STATUS="Pantum $MODEL durum"; N_QUEUE="Pantum $MODEL kuyruk"
+  N_TODAY="Pantum $MODEL bugün basılan"; N_TOTAL="Pantum $MODEL toplam basılan"; N_LAST="Pantum $MODEL son yazdırma"
+  U_PAGES="sayfa"; U_JOBS="iş"
+  declare -A S=([idle]="Hazır" [printing]="Yazdırıyor" [stopped]="Durdu" [off]="Kapalı")
+else
+  N_POWER="Pantum $MODEL"; N_STATUS="Pantum $MODEL status"; N_QUEUE="Pantum $MODEL queue"
+  N_TODAY="Pantum $MODEL pages today"; N_TOTAL="Pantum $MODEL pages total"; N_LAST="Pantum $MODEL last print"
+  U_PAGES="pages"; U_JOBS="jobs"
+  declare -A S=([idle]="Idle" [printing]="Printing" [stopped]="Stopped" [off]="Off")
+fi
+
+# printer state from CUPS
+p=$(LC_ALL=C lpstat -p "$Q" 2>/dev/null | head -1)
+case "$p" in
+  *"now printing"*) st=printing ;;
+  *disabled*)       st=stopped ;;
+  *idle*)           st=idle ;;
+  *)                st=stopped ;;
+esac
+[ "$ON" = "on" ] || { [ "$st" = "printing" ] || st=off; }
+queue=$(lpstat -o "$Q" 2>/dev/null | wc -l)
+
+# pages: page_log lines are "<queue> <job> <page|total> <count> [<date> <zone>]" (PageLogFormat in cupsd.conf);
+# CUPS writes one "total" line per finished job
+today=$(LC_ALL=C date +%d/%b/%Y)
+pages_total=0; pages_today=0; last_iso=""
+if [ -f "$PAGELOG" ]; then
+  read -r pages_total pages_today raw < <(awk -v q="$Q" -v d="[$today:" '
+    $1 == q && $3 == "total" { t += $4; if (index($5, d) == 1) td += $4; r = substr($5, 2) }
+    END { print t + 0, td + 0, (r == "" ? "-" : r) }' "$PAGELOG")
+  # "09/Dec/2026:14:10:28" (cupsd writes the container's local time)
+  [ "$raw" != "-" ] && last_iso=$(date -d "$(echo "$raw" | sed -E 's|^([0-9]+)/([A-Za-z]+)/([0-9]+):|\1 \2 \3 |')" --iso-8601=seconds 2>/dev/null)
+fi
+
+post() {  # entity state attributes-json
+  local body
+  body=$(jq -nc --arg s "$2" --argjson a "$3" '{state: $s, attributes: $a}')
+  if [ -n "${SUPERVISOR_TOKEN:-}" ]; then
+    curl -fsS -m 10 -o /dev/null -X POST -H "Authorization: Bearer $SUPERVISOR_TOKEN" \
+         -H "Content-Type: application/json" -d "$body" "http://supervisor/core/api/states/$1" \
+      || echo "[pantum] could not update $1 in Home Assistant (is homeassistant_api enabled?)"
+  else
+    echo "[pantum:test] $1 = $body"
+  fi
+}
+
+all="$ON|$st|$queue|$pages_today|$pages_total|$last_iso"
+# only send when something changed, but at least every 5 minutes (Home Assistant forgets these states on restart)
+if [ "$all" = "$(cat "$STATE" 2>/dev/null)" ] && [ -n "$(find "$STATE" -mmin -5 2>/dev/null)" ]; then
+  exit 0
+fi
+
+post "binary_sensor.${ID}_power" "$ON" "$(jq -nc --arg n "$N_POWER" '{friendly_name: $n, device_class: "power", icon: "mdi:printer"}')"
+post "sensor.${ID}_status" "${S[$st]}" "$(jq -nc --arg n "$N_STATUS" --arg r "$st" '{friendly_name: $n, icon: "mdi:printer-check", raw_state: $r}')"
+post "sensor.${ID}_queue" "$queue" "$(jq -nc --arg n "$N_QUEUE" --arg u "$U_JOBS" '{friendly_name: $n, unit_of_measurement: $u, state_class: "measurement", icon: "mdi:tray-full"}')"
+post "sensor.${ID}_pages_today" "$pages_today" "$(jq -nc --arg n "$N_TODAY" --arg u "$U_PAGES" '{friendly_name: $n, unit_of_measurement: $u, state_class: "total_increasing", icon: "mdi:file-document-multiple"}')"
+post "sensor.${ID}_pages_total" "$pages_total" "$(jq -nc --arg n "$N_TOTAL" --arg u "$U_PAGES" '{friendly_name: $n, unit_of_measurement: $u, state_class: "total_increasing", icon: "mdi:counter"}')"
+if [ -n "$last_iso" ]; then
+  post "sensor.${ID}_last_print" "$last_iso" "$(jq -nc --arg n "$N_LAST" '{friendly_name: $n, device_class: "timestamp", icon: "mdi:clock-outline"}')"
+fi
+echo "$all" > "$STATE"

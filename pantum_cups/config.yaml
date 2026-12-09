@@ -1,0 +1,30 @@
+name: Pantum Printer (CUPS)
+version: "1.0.0"
+slug: pantum_cups
+description: Share a USB Pantum printer on your network (CUPS + AirPrint), also on ARM boards like the Raspberry Pi
+url: https://github.com/ehuseyin/ha-pantum-cups
+arch:
+  - aarch64
+  - amd64
+init: false
+startup: services
+boot: auto
+host_network: true
+usb: true
+homeassistant_api: true
+map:
+  - share:ro
+options:
+  driver_path: /share/pantum
+  driver_url: ""
+  paper_size: A4
+  airprint: true
+  ppd: ""
+  language: en
+schema:
+  driver_path: str
+  driver_url: url?
+  paper_size: list(A4|Letter|Legal|A5)
+  airprint: bool
+  ppd: str?
+  language: list(en|tr)

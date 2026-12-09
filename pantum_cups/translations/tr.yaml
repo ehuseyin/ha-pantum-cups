@@ -1,0 +1,19 @@
+configuration:
+  driver_path:
+    name: Sürücü klasörü
+    description: İndirdiğiniz Pantum Linux sürücüsünün durduğu klasör (indirdiğiniz .zip ya da içindeki .deb).
+  driver_url:
+    name: Sürücü indirme bağlantısı (isteğe bağlı)
+    description: Pantum Linux sürücüsünün .zip ya da .deb dosyasının doğrudan bağlantısı. Yalnız sürücü klasöründe dosya yoksa kullanılır.
+  paper_size:
+    name: Kâğıt boyutu
+    description: Yazıcı kuyruğunun varsayılan kâğıt boyutu.
+  airprint:
+    name: AirPrint / ağda bulunma
+    description: Yazıcıyı ağda duyurur (Bonjour); iPhone, iPad, Mac ve Android kendiliğinden bulur.
+  ppd:
+    name: Yazıcı model dosyası (isteğe bağlı)
+    description: Yalnız modeliniz kendiliğinden tanınmazsa. PPD dosyasının adı, örneğin "Pantum P2500 Series.ppd". Günlük, mevcut dosyaları listeler.
+  language:
+    name: Sensör dili
+    description: Home Assistant sensör adları ve durumlarının dili.

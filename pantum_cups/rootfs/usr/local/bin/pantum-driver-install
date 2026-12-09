@@ -1,0 +1,90 @@
+#!/bin/bash
+# Installs the official Pantum Linux driver (supplied by the user; it may not be redistributed)
+# into this container: PPD files, CUPS filters and /opt/pantum. Every x86-64 program gets a small
+# wrapper that runs it through qemu-user on ARM.
+set -euo pipefail
+log() { echo "[pantum] $*"; }
+
+DRIVER_PATH="${1:-/share/pantum}"
+DRIVER_URL="${2:-}"
+DATA=${DATA:-/data}
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT
+
+is_x86_64_elf() {
+  # ELF magic + e_machine 0x3E (x86-64)
+  [ "$(head -c 4 "$1" 2>/dev/null | od -An -tx1 | tr -d ' \n')" = "7f454c46" ] || return 1
+  [ "$(od -An -tx1 -j18 -N2 "$1" | tr -d ' \n')" = "3e00" ]
+}
+
+find_deb() {  # newest amd64 .deb in a folder, also looking inside .zip files
+  local dir="$1" deb zip
+  [ -d "$dir" ] || return 1
+  deb=$(find "$dir" -maxdepth 3 -type f -iname 'pantum*amd64*.deb' -printf '%T@ %p\n' 2>/dev/null | sort -rn | head -1 | cut -d' ' -f2-)
+  if [ -n "$deb" ]; then echo "$deb"; return 0; fi
+  zip=$(find "$dir" -maxdepth 2 -type f -iname '*pantum*.zip' -printf '%T@ %p\n' 2>/dev/null | sort -rn | head -1 | cut -d' ' -f2-)
+  if [ -n "$zip" ]; then
+    unzip -qo "$zip" -d "$WORK/zip"
+    deb=$(find "$WORK/zip" -type f -iname 'pantum*amd64*.deb' | sort | tail -1)
+    if [ -n "$deb" ]; then echo "$deb"; return 0; fi
+  fi
+  return 1
+}
+
+DEB=$(find_deb "$DRIVER_PATH" || true)
+if [ -z "$DEB" ] && [ -n "$DRIVER_URL" ]; then
+  mkdir -p "$DATA/download"
+  if [ ! -s "$DATA/download/driver" ] || [ "$(cat "$DATA/download/url" 2>/dev/null)" != "$DRIVER_URL" ]; then
+    log "downloading the driver: $DRIVER_URL"
+    curl -fsSL --retry 3 -o "$DATA/download/driver.tmp" "$DRIVER_URL"
+    mv "$DATA/download/driver.tmp" "$DATA/download/driver"
+    echo "$DRIVER_URL" > "$DATA/download/url"
+  fi
+  if unzip -tq "$DATA/download/driver" >/dev/null 2>&1; then
+    cp "$DATA/download/driver" "$WORK/pantum.zip"
+    DEB=$(find_deb "$WORK" || true)
+  else
+    DEB="$DATA/download/driver"
+  fi
+fi
+if [ -z "$DEB" ]; then
+  log "ERROR: Pantum driver not found in $DRIVER_PATH (and no driver_url set)."
+  log "Download the Linux driver from Pantum's website and put the .zip into $DRIVER_PATH (see the Documentation tab)."
+  exit 1
+fi
+
+log "driver: $(basename "$DEB")"
+dpkg-deb -x "$DEB" "$WORK/deb"
+D="$WORK/deb"
+[ -d "$D/usr/share/cups/model/Pantum" ] || { log "ERROR: $(basename "$DEB") is not a Pantum printer driver"; exit 1; }
+
+mkdir -p /usr/share/cups/model/Pantum /opt/pantum/x86
+cp -a "$D/usr/share/cups/model/Pantum/." /usr/share/cups/model/Pantum/
+[ -d "$D/opt/pantum" ] && cp -a "$D/opt/pantum/." /opt/pantum/
+
+wrap() {  # $1 = path the driver expects, $2 = real x86-64 binary
+  printf '#!/bin/sh\nexec /usr/local/bin/pantum-x86 %s "$@"\n' "$2" > "$1"
+  chmod 755 "$1"
+}
+
+n=0
+for f in "$D"/usr/lib/cups/filter/*; do
+  [ -f "$f" ] || continue
+  name=$(basename "$f")
+  if is_x86_64_elf "$f"; then
+    install -m 755 "$f" "/opt/pantum/x86/$name"
+    wrap "/usr/lib/cups/filter/$name" "/opt/pantum/x86/$name"
+    n=$((n + 1))
+  else
+    install -m 755 "$f" "/usr/lib/cups/filter/$name"
+  fi
+done
+# helper programs the filters may start (for example /opt/pantum/bin/ptqpdf)
+if [ -d /opt/pantum/bin ]; then
+  for f in /opt/pantum/bin/*; do
+    [ -f "$f" ] && is_x86_64_elf "$f" || continue
+    mv "$f" "/opt/pantum/x86/bin-$(basename "$f")"
+    wrap "$f" "/opt/pantum/x86/bin-$(basename "$f")"
+  done
+fi
+log "driver installed: $(find /usr/share/cups/model/Pantum -name '*.ppd' | wc -l) printer models, $n filters"

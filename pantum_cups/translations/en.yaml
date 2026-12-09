@@ -1,0 +1,19 @@
+configuration:
+  driver_path:
+    name: Driver folder
+    description: Folder that holds the Pantum Linux driver you downloaded (the .zip as downloaded, or the .deb inside it).
+  driver_url:
+    name: Driver download link (optional)
+    description: Direct link to the Pantum Linux driver .zip or .deb. Used only when no driver is found in the driver folder.
+  paper_size:
+    name: Paper size
+    description: Default paper size of the printer queue.
+  airprint:
+    name: AirPrint / network discovery
+    description: Announce the printer on the network (Bonjour) so iPhone, iPad, Mac and Android find it automatically.
+  ppd:
+    name: Printer model file (optional)
+    description: Only if your model is not detected automatically. File name of the PPD, for example "Pantum P2500 Series.ppd". The log lists the available files.
+  language:
+    name: Sensor language
+    description: Language of the Home Assistant sensor names and states.
