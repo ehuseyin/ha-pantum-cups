@@ -24,11 +24,32 @@ if [ "$AIRPRINT" = "true" ]; then
   avahi-daemon --daemonize --no-drop-root || log "avahi did not start: continuing without AirPrint / discovery"
 fi
 
+# 1.0.4: keep the TLS certificate and the queues (printers.conf + PPDs, with the printer UUID) in $DATA, so an
+# add-on update or restart does not give the printer a new identity (iPhone: "the identity has changed")
+mkdir -p "$DATA/ssl" "$DATA/cups/ppd" && chmod 700 "$DATA/ssl"
+sed -i '/^ServerKeychain /d' /etc/cups/cups-files.conf
+echo "ServerKeychain $DATA/ssl" >> /etc/cups/cups-files.conf
+if [ -f "$DATA/cups/printers.conf" ]; then
+  cp "$DATA/cups/printers.conf" /etc/cups/printers.conf
+  mkdir -p /etc/cups/ppd && cp "$DATA"/cups/ppd/*.ppd /etc/cups/ppd/ 2>/dev/null
+  chown root:lp /etc/cups/printers.conf /etc/cups/ppd/*.ppd 2>/dev/null
+  chmod 600 /etc/cups/printers.conf
+fi
+save_queues() {  # copy printers.conf + PPDs to $DATA when they changed
+  [ -f /etc/cups/printers.conf ] || return 0
+  cmp -s /etc/cups/printers.conf "$DATA/cups/printers.conf" && return 0
+  cp /etc/cups/printers.conf "$DATA/cups/printers.conf"
+  rm -f "$DATA"/cups/ppd/*.ppd; cp /etc/cups/ppd/*.ppd "$DATA/cups/ppd/" 2>/dev/null
+  return 0
+}
+
 cupsd -f &
 CUPS=$!
 for _ in $(seq 1 30); do lpstat -r >/dev/null 2>&1 && break; sleep 1; done
 sleep 2   # lpadmin can fail with "Bad file descriptor" right after cupsd starts
 log "CUPS ready (AirPrint: $AIRPRINT) - web UI on port 631"
+# queues restored from $DATA (1.0.4): make sure they accept and print jobs
+for q in $(lpstat -e 2>/dev/null); do cupsenable "$q"; cupsaccept "$q"; done
 
 urldecode() { printf '%b' "${1//%/\\x}"; }
 
@@ -96,6 +117,7 @@ while kill -0 "$CUPS" 2>/dev/null; do
     if ! setup && [ $warned -eq 0 ]; then
       log "no Pantum printer on USB yet (cable / power?) - checking every 30 s"; warned=1
     fi
+    save_queues
   fi
   for q in $(lpstat -v 2>/dev/null | awk '{sub(/:$/, "", $3); print $3 "|" $4}'); do
     queue=${q%%|*}; uri=${q#*|}

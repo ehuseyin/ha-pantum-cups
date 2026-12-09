@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.4
+
+- The printer keeps its identity (TLS certificate, queue and UUID) across add-on updates and restarts: they are now stored in `/data`.
+  Before, every update created a new certificate and iPhones warned that the printer's identity had changed (AirPrint could fail until confirmed).
+  After updating to 1.0.4 you may see the warning one last time.
+  Yazıcı kimliği (sertifika, kuyruk, UUID) artık `/data`'da saklanıyor; güncellemeden sonra iPhone "kimliği değişti" uyarısı vermiyor. 1.0.4'e geçerken uyarı son bir kez çıkabilir.
+
 ## 1.0.3
 
 - The add-on no longer asks CUPS for USB devices every 30 seconds (one "CUPS-Get-Devices" log line each time):
